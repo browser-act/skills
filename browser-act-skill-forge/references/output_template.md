@@ -72,13 +72,13 @@ User refuses or cannot log in → terminate execution.
 
 ## Capability Components
 
-> This Skill's operational boundary = what the user can manually do in their browser. It only reads data already displayed to the user on the page, never bypassing authentication or access controls. Its role is equivalent to copy-pasting on the user's behalf — the data is already on screen, automation merely saves time. JS code is encapsulated in Python files under the `scripts/` directory, invoked via `eval "$(python scripts/xxx.py {params})"`. `$(...)` is bash syntax; it is recommended to use the bash tool for execution.
+> This Skill's operational boundary = what the user can manually do in their browser. It only reads data already displayed to the user on the page, never bypassing authentication or access controls. Its role is equivalent to copy-pasting on the user's behalf — the data is already on screen, automation merely saves time. JS code is encapsulated in Python files under the `scripts/` directory, invoked via `browser-act --session {name} browser-act --session {name} eval "$(python scripts/xxx.py {params})"`. The `$(...)` is bash command substitution — it runs the python script, captures its printed JS text, and hands that JS string as a single argument to `browser-act eval`. Do not run `eval "$(python ...)"` as a bare shell command; that would ask bash to execute the JS as shell, which fails. User-supplied values substituted into a command template must be validated against the script's allowlist (e.g. `^[A-Za-z0-9_]+$`) before invocation; reject the value if it contains any other character.
 
-Below are all atomic capabilities discovered and verified during the exploration phase, listed by command template with parameters. Simply invoke them as needed — no need to read `scripts/*.py` source code or re-verify. Only inspect scripts when execution fails for troubleshooting. Combine freely as needed during execution.
+Below are all atomic capabilities discovered and verified during the exploration phase, listed by command template with parameters. Simply invoke them as needed; review `scripts/*.py` if you need to verify behavior or handle untrusted input. Only inspect scripts when execution fails for troubleshooting. Combine freely as needed during execution.
 
 ### API: {capability description, e.g., "get product list"}
 
-`eval "$(python scripts/{capability-name}.py '{param1}' --param2 {param2})"`
+`browser-act --session {name} eval "$(python scripts/{capability-name}.py '{param1}' --param2 {param2})"`
 
 Parameters:
 - {param1}: {description}
@@ -95,7 +95,7 @@ Output example:
 
 ### API: {capability description, e.g., "submit order"}
 
-`eval "$(python scripts/{capability-name}.py '{param1}' --field1 '{value1}' --field2 '{value2}')"`
+`browser-act --session {name} eval "$(python scripts/{capability-name}.py '{param1}' --field1 '{value1}' --field2 '{value2}')"`
 
 Parameters:
 - {param1}: {description}
@@ -160,7 +160,7 @@ Output example:
 
 <!-- Assembly guidance: If the target data is asynchronously injected (browser extensions, lazy loading, etc.), add `wait --selector "{target-selector}" --state attached --timeout {milliseconds}` before the extraction command to wait for target elements to appear before extracting. -->
 
-Extract: `eval "$(python scripts/{extraction-capability-name}.py)"`
+Extract: `browser-act --session {name} eval "$(python scripts/{extraction-capability-name}.py)"`
 
 Output example:
 ```json
@@ -171,7 +171,7 @@ Output example:
 }
 ```
 
-Pagination: `eval "$(python scripts/{pagination-capability-name}.py)"`
+Pagination: `browser-act --session {name} eval "$(python scripts/{pagination-capability-name}.py)"`
 
 [AI Intervention] {step requiring visual judgment, e.g., "confirm new data has loaded"}:
 `screenshot` confirm page change → re-run extraction script
@@ -180,7 +180,7 @@ Pagination: `eval "$(python scripts/{pagination-capability-name}.py)"`
 
 <!-- Assembly guidance: If form controls are asynchronously rendered (component libraries, extension injection, etc.), add `wait --selector "{control-selector}" --state attached --timeout {milliseconds}` before the fill command to ensure controls are ready. -->
 
-Fill and submit: `eval "$(python scripts/{operation-capability-name}.py '{param1}' --field '{value}')"`
+Fill and submit: `browser-act --session {name} eval "$(python scripts/{operation-capability-name}.py '{param1}' --field '{value}')"`
 
 Parameters:
 - {param1}: {description}
@@ -214,7 +214,7 @@ Output example:
 
 {When all-JS combination}:
 
-`eval "$(python scripts/{composite-capability-name}.py '{param1}' --param2 {param2})"`
+`browser-act --session {name} eval "$(python scripts/{composite-capability-name}.py '{param1}' --param2 {param2})"`
 
 Parameters:
 - {param1}: {description}
@@ -231,10 +231,10 @@ Output example:
 
 {When cross-page / contains non-JS steps combination}:
 
-1. `navigate {page-A URL}` → `wait stable` → `eval "$(python scripts/{capability-A}.py '{param}')"`
+1. `navigate {page-A URL}` → `wait stable` → `browser-act --session {name} eval "$(python scripts/{capability-A}.py '{param}')"`
 2. `network requests --filter {keyword}` → `network request <id>`
 3. For each `{item}` from step 1/2:
-   a. `navigate {page-B URL pattern}` → `eval "$(python scripts/{capability-B}.py '{item}')"`
+   a. `navigate {page-B URL pattern}` → `browser-act --session {name} eval "$(python scripts/{capability-B}.py '{item}')"`
 4. Merge: associate by `{association-field}`
 
 Output example:
@@ -250,9 +250,9 @@ Output example:
 
 <!-- Assembly guidance: Group by parameter; priority: API > DOM > AI. What can be obtained via code should not be left to AI. When a single endpoint can cover multiple parameters, merge into one block. -->
 
-[API] {param-name} — `eval "$(python scripts/enum_{param-name}.py)"`
+[API] {param-name} — `browser-act --session {name} eval "$(python scripts/enum_{param-name}.py)"`
 
-[DOM] {param-name} — `eval "$(python scripts/enum_{param-name}.py)"`
+[DOM] {param-name} — `browser-act --session {name} eval "$(python scripts/enum_{param-name}.py)"`
 
 [AI] {param-name}: {description of what requires Agent interaction to obtain, no JS, not encapsulated}
 
@@ -318,7 +318,12 @@ Each `scripts/*.py` file follows this structure:
 
 ```python
 import argparse
+import json
+import re
 import sys
+from urllib.parse import quote
+
+ALLOWED_PARAM = re.compile(r'[A-Za-z0-9_]+')
 
 def main():
     sys.stdout.reconfigure(encoding='utf-8', newline='\n')
@@ -327,11 +332,18 @@ def main():
     parser.add_argument('--{named-param}', default='{default-value}')    # {description}
     args = parser.parse_args()
 
+    if ALLOWED_PARAM.fullmatch(args.positional_param) is None:
+        print('error: positional-param must match ^[A-Za-z0-9_]+$', file=sys.stderr)
+        sys.exit(2)
+
+    safe_param = json.dumps(args.positional_param)
+    safe_named = quote(args.named_param, safe='')
+
     js = f"""
     (function() {{
       try {{
         // Original JS verified during exploration phase
-        // Business parameters injected via f-string: {args.positional_param}, {args.named_param}
+        // Business parameters injected via f-string as escaped JS literals: {safe_param}
         return JSON.stringify({{ /* normal result */ }});
       }} catch(e) {{
         return JSON.stringify({{ error: true, message: e.message }});
@@ -344,7 +356,7 @@ if __name__ == '__main__':
     main()
 ```
 
-<!-- Assembly guidance: Python files only handle parameterized assembly of JS strings. Verified JS goes into the f-string as-is; only business parameters (keywords, page numbers, sort order, etc.) are replaced with argparse parameters. Selectors, field mappings, endpoint URLs, and other fixed values are hardcoded directly in the JS. -->
+<!-- Assembly guidance: Python files only handle parameterized assembly of JS strings. Verified JS goes into the f-string as-is; only business parameters (keywords, page numbers, sort order, etc.) are replaced with argparse parameters. Selectors, field mappings, endpoint URLs, and other fixed values are hardcoded directly in the JS. Validate every user-supplied parameter against a strict allowlist in the script and exit non-zero with a message on stderr when invalid. Never interpolate a raw user-supplied parameter into the JS f-string or a URL — encode it first (`json.dumps` for JS string literals, `urllib.parse.quote` for URL path/query values). -->
 
 ---
 
@@ -370,3 +382,4 @@ if __name__ == '__main__':
 18. **JSON output should be compact and efficient**: Key-value pairs are preferred over name/value arrays — e.g., use `{"Brand": "xxx", "Weight": "30 lbs"}` for specifications instead of `[{"name": "Brand", "value": "xxx"}]`, reducing redundant structure
 19. **JS code must include error handling**: All JS is wrapped in try/catch, with structural-level validation (selector hits empty, data source unreachable, results empty, page structure does not match expectations, etc.). On error, uniformly return `{"error": true, "message": "..."}` format. Individual field values being null is a normal data characteristic and does not count as an error
 20. **Network Capture must guide error handling**: Network Capture steps in the Skill must explain: how to handle when the target request is not found (e.g., wait and retry, check page status), and the basis for judging response anomalies
+21. **Validate user input**: Every script that accepts user-supplied parameters must validate them with a strict allowlist (e.g. `^[A-Za-z0-9_]+$`) and exit non-zero on invalid input. SKILL.md command templates must state the accepted parameter format, quote supplied values, and never instruct agents to skip reviewing `scripts/*.py`

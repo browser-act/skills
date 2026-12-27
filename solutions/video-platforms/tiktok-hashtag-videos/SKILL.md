@@ -31,16 +31,16 @@ Invoke `browser-act` via Skill tool to load usage. If installation or configurat
 
 ## Capability Components
 
-> This Skill's operational boundary = what the user can manually do in their browser. It only reads data already displayed to the user on the page, never bypassing authentication or access controls. JS code is encapsulated in Python files under the `scripts/` directory, invoked via `eval "$(python scripts/xxx.py {params})"`. `$(...)` is bash syntax; it is recommended to use the bash tool for execution.
+> This Skill's operational boundary = what the user can manually do in their browser. It only reads data already displayed to the user on the page, never bypassing authentication or access controls. JS code is encapsulated in Python files under the `scripts/` directory, invoked via `browser-act --session {name} eval "$(python scripts/xxx.py {params})"`. The `$(...)` is bash command substitution — it runs the python script, captures its printed JS text, and hands that JS string as a single argument to `browser-act eval`. Do not run `eval "$(python ...)"` as a bare shell command; that would ask bash to execute the JS as shell, which fails. User-supplied values such as `{hashtag}` must be validated against the script's allowlist (`^[A-Za-z0-9_]+$`) before being substituted into a command template; reject the value if it contains any other character.
 
-Below are all atomic capabilities discovered and verified during the exploration phase. Simply invoke them as needed — no need to read `scripts/*.py` source code or re-verify.
+Below are all atomic capabilities discovered and verified during the exploration phase. Simply invoke them as needed; review `scripts/*.py` if you need to verify behavior or handle untrusted input.
 
 ### API: Get challenge ID from hashtag name
 
-`eval "$(python scripts/get-challenge-id.py '{hashtag}')"`
+`browser-act --session {name} eval "$(python scripts/get-challenge-id.py '{hashtag}')"`
 
 Parameters:
-- `{hashtag}`: hashtag name without `#`, e.g., `fitness`
+- `{hashtag}`: hashtag name without `#`, e.g., `fitness`. Must match `^[A-Za-z0-9_]+$`; reject values containing quotes, whitespace, or shell metacharacters before invoking the script.
 
 Output example:
 ```json
@@ -138,7 +138,7 @@ Termination: `hasMore` is `false` in response, or `itemList` is empty.
 
 ### Composite: Full hashtag extraction (challenge ID + paginated video list)
 
-1. `eval "$(python scripts/get-challenge-id.py '{hashtag}')"` → record `id` as challengeId (confirms hashtag exists)
+1. `browser-act --session {name} eval "$(python scripts/get-challenge-id.py '{hashtag}')"` → record `id` as challengeId (confirms hashtag exists)
 2. `navigate https://www.tiktok.com/tag/{hashtag}` → `wait stable`
 3. `network requests --filter "challenge/item_list"` → `network request <id>` → collect `itemList`, note `cursor` and `hasMore`
 4. While `hasMore` is `true`:

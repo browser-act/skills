@@ -1,5 +1,10 @@
 import argparse
+import json
+import re
 import sys
+from urllib.parse import quote
+
+HASHTAG_RE = re.compile(r'[A-Za-z0-9_]+')
 
 
 def main():
@@ -8,12 +13,22 @@ def main():
     parser.add_argument('hashtag')  # hashtag name without #
     args = parser.parse_args()
 
+    if HASHTAG_RE.fullmatch(args.hashtag) is None:
+        print(
+            'error: hashtag must match ^[A-Za-z0-9_]+$ (letters, digits, underscore only)',
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
+    hashtag_url = quote(args.hashtag, safe='')
+    hashtag_js = json.dumps(args.hashtag)
+
     js = f"""(async () => {{
   try {{
-    const r = await fetch('/api/challenge/detail/?challengeName={args.hashtag}&aid=1988&app_language=en&app_name=tiktok_web&device_platform=web_pc', {{credentials: 'include'}});
+    const r = await fetch('/api/challenge/detail/?challengeName={hashtag_url}&aid=1988&app_language=en&app_name=tiktok_web&device_platform=web_pc', {{credentials: 'include'}});
     const d = await r.json();
     const c = d.challengeInfo && d.challengeInfo.challenge;
-    if (!c) return JSON.stringify({{error: true, message: 'challenge not found for: {args.hashtag}'}});
+    if (!c) return JSON.stringify({{error: true, message: 'challenge not found for: ' + {hashtag_js}}});
     return JSON.stringify({{
       id: c.id,
       title: c.title,
