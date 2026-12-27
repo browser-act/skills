@@ -72,7 +72,7 @@ User refuses or cannot log in → terminate execution.
 
 ## Capability Components
 
-> This Skill's operational boundary = what the user can manually do in their browser. It only reads data already displayed to the user on the page, never bypassing authentication or access controls. Its role is equivalent to copy-pasting on the user's behalf — the data is already on screen, automation merely saves time. JS code is encapsulated in Python files under the `scripts/` directory, invoked via `browser-act --session {name} browser-act --session {name} eval "$(python scripts/xxx.py {params})"`. The `$(...)` is bash command substitution — it runs the python script, captures its printed JS text, and hands that JS string as a single argument to `browser-act eval`. Do not run `eval "$(python ...)"` as a bare shell command; that would ask bash to execute the JS as shell, which fails. User-supplied values substituted into a command template must be validated against the script's allowlist (e.g. `^[A-Za-z0-9_]+$`) before invocation; reject the value if it contains any other character.
+> This Skill's operational boundary = what the user can manually do in their browser. It only reads data already displayed to the user on the page, never bypassing authentication or access controls. Its role is equivalent to copy-pasting on the user's behalf — the data is already on screen, automation merely saves time. JS code is encapsulated in Python files under the `scripts/` directory, invoked via `browser-act --session {name} eval "$(python scripts/xxx.py {params})"`. The `$(...)` is bash command substitution — it runs the python script, captures its printed JS text, and hands that JS string as a single argument to `browser-act eval`. Do not run `eval "$(python ...)"` as a bare shell command; that would ask bash to execute the JS as shell, which fails. User-supplied values substituted into a command template must be validated against the script's allowlist (`\w+` for Unicode letters/digits/underscore, or a site-specific ASCII subset) before invocation; reject the value if it contains any other character.
 
 Below are all atomic capabilities discovered and verified during the exploration phase, listed by command template with parameters. Simply invoke them as needed; review `scripts/*.py` if you need to verify behavior or handle untrusted input. Only inspect scripts when execution fails for troubleshooting. Combine freely as needed during execution.
 
@@ -323,7 +323,7 @@ import re
 import sys
 from urllib.parse import quote
 
-ALLOWED_PARAM = re.compile(r'[A-Za-z0-9_]+')
+ALLOWED_PARAM = re.compile(r'\w+')
 
 def main():
     sys.stdout.reconfigure(encoding='utf-8', newline='\n')
@@ -333,7 +333,10 @@ def main():
     args = parser.parse_args()
 
     if ALLOWED_PARAM.fullmatch(args.positional_param) is None:
-        print('error: positional-param must match ^[A-Za-z0-9_]+$', file=sys.stderr)
+        print('error: positional-param must contain only letters, digits, or underscores', file=sys.stderr)
+        sys.exit(2)
+    if ALLOWED_PARAM.fullmatch(args.named_param) is None:
+        print('error: named-param must contain only letters, digits, or underscores', file=sys.stderr)
         sys.exit(2)
 
     safe_param = json.dumps(args.positional_param)
@@ -382,4 +385,4 @@ if __name__ == '__main__':
 18. **JSON output should be compact and efficient**: Key-value pairs are preferred over name/value arrays — e.g., use `{"Brand": "xxx", "Weight": "30 lbs"}` for specifications instead of `[{"name": "Brand", "value": "xxx"}]`, reducing redundant structure
 19. **JS code must include error handling**: All JS is wrapped in try/catch, with structural-level validation (selector hits empty, data source unreachable, results empty, page structure does not match expectations, etc.). On error, uniformly return `{"error": true, "message": "..."}` format. Individual field values being null is a normal data characteristic and does not count as an error
 20. **Network Capture must guide error handling**: Network Capture steps in the Skill must explain: how to handle when the target request is not found (e.g., wait and retry, check page status), and the basis for judging response anomalies
-21. **Validate user input**: Every script that accepts user-supplied parameters must validate them with a strict allowlist (e.g. `^[A-Za-z0-9_]+$`) and exit non-zero on invalid input. SKILL.md command templates must state the accepted parameter format, quote supplied values, and never instruct agents to skip reviewing `scripts/*.py`
+21. **Validate user input**: Every script that accepts user-supplied parameters must validate them with a strict allowlist (e.g. `\w+` for Unicode letters/digits/underscore, or a narrower site-specific subset) and exit non-zero on invalid input. SKILL.md command templates must state the accepted parameter format, quote supplied values, and never instruct agents to skip reviewing `scripts/*.py`

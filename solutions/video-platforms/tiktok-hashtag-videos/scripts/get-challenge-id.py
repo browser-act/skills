@@ -4,7 +4,7 @@ import re
 import sys
 from urllib.parse import quote
 
-HASHTAG_RE = re.compile(r'[A-Za-z0-9_]+')
+HASHTAG_RE = re.compile(r'\w+')
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
 
     if HASHTAG_RE.fullmatch(args.hashtag) is None:
         print(
-            'error: hashtag must match ^[A-Za-z0-9_]+$ (letters, digits, underscore only)',
+            'error: hashtag must contain only letters, digits, or underscores (Unicode word characters)',
             file=sys.stderr,
         )
         sys.exit(2)

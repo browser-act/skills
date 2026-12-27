@@ -21,11 +21,16 @@ class GetChallengeIdTest(unittest.TestCase):
         self.assertIn('challengeName=fitness_2025', result.stdout)
         self.assertIn('(async () =>', result.stdout)
 
+    def test_unicode_hashtag_prints_js(self):
+        result = run_script('美食')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('(async () =>', result.stdout)
+
     def test_shell_metacharacters_are_rejected(self):
         result = run_script("'; echo pwn")
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, '')
-        self.assertIn('^[A-Za-z0-9_]+$', result.stderr)
+        self.assertIn('letters, digits, or underscores', result.stderr)
 
     def test_quote_is_rejected(self):
         result = run_script('a"b')
