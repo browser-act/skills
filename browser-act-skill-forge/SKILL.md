@@ -146,17 +146,20 @@ Read `references/output_template.md` for file format specification.
 Encapsulate each verified JS snippet from exploration into an independent Python file:
 
 1. Identify business parameters (keywords, page number, sort order, etc.) → extract as argparse arguments
-2. Hardcode selectors, field mappings, endpoint URLs as fixed values in JS f-string
-3. Escape JS curly braces as `{{` `}}` (f-string syntax requirement, otherwise Python errors)
-4. Write to `scripts/{feature-name}.py`
+2. Validate every user-supplied parameter in the script with a strict allowlist (e.g. `re.fullmatch(r'[A-Za-z0-9_]+', value)`); exit non-zero with an error on stderr when invalid
+3. Encode parameters before embedding them in JS/URL (use `json.dumps` for JS string literals and `urllib.parse.quote` for URL values); never interpolate raw user input into the f-string
+4. Hardcode selectors, field mappings, endpoint URLs as fixed values in JS f-string
+5. Escape JS curly braces as `{{` `}}` (f-string syntax requirement, otherwise Python errors)
+6. Write to `scripts/{feature-name}.py`
 
 ### 3b. Encapsulation Verification
 
 Run end-to-end verification for each `.py` file:
 
 1. `python scripts/{feature-name}.py {test-params}` — confirm output is valid JS string
-2. `eval "$(python scripts/{feature-name}.py {test-params})"` — confirm browser execution result matches exploration phase
+2. `browser-act --session {name} eval "$(python scripts/{feature-name}.py {test-params})"` — confirm browser execution result matches exploration phase
 3. Simulate error scenarios (e.g., non-existent ID, navigating to wrong page), confirm returns `{"error": true, "message": "..."}` rather than crashing
+4. Run each parameterized script with input outside its allowlist (e.g. containing a quote, whitespace, or semicolon) — confirm it exits non-zero, prints the error to stderr, and emits no JS on stdout
 
 Verification failure → fix `.py` file and retry, never skip.
 
